@@ -14,18 +14,12 @@
 #  and the AI will reformat it to the clean YAML style automatically.
 #  --------------------------------------------------------------------------
 
-command: """
-  YAML="$HOME/Documents/todo.yaml"
-  TXT="$HOME/Documents/todo.txt"
-  # One-time migration: if yaml doesn't exist but txt does, copy it.
-  if [ ! -f "$YAML" ] && [ -f "$TXT" ]; then
-    cp "$TXT" "$YAML"
-    rm -f "$TXT"
-  fi
-  cat "$YAML" 2>/dev/null || echo ''
-"""
+command: (callback) ->
+  @_readData (err, content) =>
+    @_initialReadError = err unless @$dom?
+    callback(null, content)
 
-refreshFrequency: 3600000
+refreshFrequency: 60000
 
 AI_CONFIG:
   apiUrl: "https://api.minimaxi.com/v1/chat/completions"
@@ -39,7 +33,7 @@ TOKEN_CONFIG:
 SETTINGS_STORAGE_KEY: "desktop_agenda_ai_settings"
 
 # Editor preference for opening todo.yaml. null = auto-detect at runtime.
-# One of: "vscode" | "markedit" | "textedit" | "system" (uses .txt default app)
+# One of: "vscode" | "markedit" | "textedit" | "system"
 EDITORS:
   vscode: "Visual Studio Code"
   markedit: "MarkEdit"
@@ -77,33 +71,28 @@ style: """
       opacity: 1
       transform: translateY(0)
   
-  @keyframes checkPop
-    0%
-      transform: scale(0.6)
-    50%
-      transform: scale(1.25)
-    100%
-      transform: scale(1)
-  
   @keyframes pulse
     0%, 100%
       opacity: 1
     50%
       opacity: 0.5
 
-  @keyframes shimmer
-    0%
-      background-position: -200px 0
-    100%
-      background-position: 200px 0
+  .action-btn, .sec-btn, .task-btn, .checkbox, .send-btn, .task-text, .undo-btn
+    border: 0
+    padding: 0
+    background: transparent
+    color: inherit
+    font-family: inherit
+    text-align: left
 
-  @keyframes slideIn
-    from
-      opacity: 0
-      transform: translateX(-8px)
-    to
-      opacity: 1
-      transform: translateX(0)
+  button:focus-visible
+    outline: 2px solid #66ccff
+    outline-offset: 2px
+
+  @media (prefers-reduced-motion: reduce)
+    *
+      animation: none !important
+      transition: none !important
 
   ::-webkit-scrollbar
     width: 3px
@@ -345,7 +334,6 @@ style: """
 
   .section
     margin-bottom: 10px
-    animation: fadeIn 0.3s ease
     padding: 2px 0
 
   .section + .section
@@ -406,7 +394,7 @@ style: """
     opacity: 0
     transition: opacity 0.15s ease
 
-  .section-header:hover .section-actions
+  .section-header:hover .section-actions, .section-header:focus-within .section-actions
     opacity: 1
 
   .sec-btn
@@ -443,8 +431,7 @@ style: """
     font-size: 13px
     line-height: 1.35
     color: rgba(255, 255, 255, 0.88)
-    transition: all 0.15s ease
-    animation: slideIn 0.2s ease
+    transition: background 0.15s ease
     border-radius: 5px
 
   li:hover
@@ -489,6 +476,7 @@ style: """
     flex-shrink: 0
     transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1)
     position: relative
+    box-sizing: content-box
 
   .checkbox:hover
     border-color: #66ccff
@@ -498,7 +486,6 @@ style: """
   li.completed .checkbox
     background: #66ccff
     border-color: #66ccff
-    animation: checkPop 0.35s cubic-bezier(0.4, 0, 0.2, 1)
 
   li.completed .checkbox:after
     content: ''
@@ -520,6 +507,10 @@ style: """
     min-width: 0
 
   .task-text
+    display: block
+    width: 100%
+    font-size: inherit
+    line-height: inherit
     word-break: break-word
     cursor: pointer
     transition: color 0.15s ease
@@ -533,6 +524,9 @@ style: """
     gap: 4px
     flex-wrap: wrap
 
+  .task-meta:empty
+    display: none
+
   .tag
     font-size: 9px
     line-height: 1
@@ -545,7 +539,6 @@ style: """
   .tag.overdue
     background: rgba(255, 92, 92, 0.18)
     color: #ff9d9d
-    animation: pulse 2s infinite
 
   .tag.today
     background: rgba(255, 159, 67, 0.18)
@@ -581,7 +574,7 @@ style: """
     margin-left: 4px
     flex-shrink: 0
 
-  li:hover .task-actions
+  li:hover .task-actions, li:focus-within .task-actions
     opacity: 1
 
   .task-btn
@@ -613,15 +606,10 @@ style: """
     align-items: center
     justify-content: center
     padding: 30px 20px
-    opacity: 0.4
 
-  .empty-state-icon
-    font-size: 24px
-    margin-bottom: 8px
-
-  .empty-state-text
-    font-size: 12px
-    text-align: center
+  .empty-state .add-btn
+    color: #66ccff
+    padding: 4px 8px
 
   .input-bar
     display: flex
@@ -643,7 +631,7 @@ style: """
     color: rgba(255, 255, 255, 0.9)
     outline: none
     font-family: -apple-system, "SF Pro Display", sans-serif
-    transition: all 0.15s ease
+    transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease
     resize: none
     overflow-y: auto
     min-height: 28px
@@ -680,7 +668,7 @@ style: """
     transition: all 0.15s ease
     flex-shrink: 0
 
-  .send-btn:hover
+  .send-btn:hover:not(:disabled)
     background: rgba(102, 204, 255, 0.25)
 
   .send-btn:disabled
@@ -701,13 +689,67 @@ style: """
   .ai-status.error
     color: #ff9d9d
     animation: none
+    white-space: pre-line
+
+  .undo-bar
+    display: flex
+    justify-content: space-between
+    align-items: center
+    gap: 8px
+    padding-top: 5px
+    font-size: 11px
+    color: rgba(255, 255, 255, 0.7)
+
+  .undo-bar[hidden]
+    display: none
+
+  .undo-btn
+    color: #66ccff
+    cursor: pointer
+    font-size: 11px
+
+  .task-editor-overlay
+    position: absolute
+    inset: 0
+    z-index: 190
+    display: none
+    align-items: center
+    justify-content: center
+    padding: 10px
+    background: rgba(0, 0, 0, 0.35)
+
+  .task-editor-overlay.visible
+    display: flex
+
+  .task-editor
+    width: 100%
+    max-height: 100%
+    overflow: auto
+    box-sizing: border-box
+
+  .task-editor-row
+    display: grid
+    grid-template-columns: 1fr 1fr
+    gap: 8px
+
+  .task-editor .settings-input
+    padding-right: 8px
+
+  .task-editor select
+    color-scheme: dark
+
+  .task-editor .settings-label
+    margin-bottom: 4px
+
+  .task-editor .settings-close
+    border: 0
+    background: transparent
+    line-height: 1
 
   .settings-overlay
-    position: fixed
-    top: 0
-    left: 0
-    right: 0
-    bottom: 0
+    position: absolute
+    inset: 0
+    padding: 10px
     background: rgba(0, 0, 0, 0.55)
     display: none
     align-items: center
@@ -720,7 +762,10 @@ style: """
     display: flex
 
   .settings-modal
-    width: 280px
+    width: 100%
+    max-height: 100%
+    overflow: auto
+    box-sizing: border-box
     background: rgba(30, 30, 35, 0.98)
     border: 1px solid rgba(255, 255, 255, 0.12)
     border-radius: 12px
@@ -902,24 +947,63 @@ render: -> """
             <div class="token-tooltip-bar"><div class="token-tooltip-bar-fill" id="tt-bar-fill" style="width: 0%"></div></div>
           </div>
         </div>
-        <span class="action-btn settings-btn-icon" title="AI Settings">⚙</span>
-        <span class="action-btn add-section-btn" title="Add category">＋</span>
-        <span class="action-btn open-file-btn" title="Open todo.yaml">📄</span>
-        <span class="action-btn refresh-btn" title="Refresh">↻</span>
+        <button type="button" class="action-btn settings-btn-icon" title="AI Settings" aria-label="AI Settings">⚙</button>
+        <button type="button" class="action-btn add-section-btn" title="Add category" aria-label="Add category">＋</button>
+        <button type="button" class="action-btn open-file-btn" title="Open todo.yaml" aria-label="Open todo.yaml">📄</button>
+        <button type="button" class="action-btn refresh-btn" title="Refresh" aria-label="Refresh">↻</button>
       </div>
     </div>
     <div class="stats-bar">
-      <span class="stat"><span class="stat-dot active"></span><span id="stat-active">0</span></span>
-      <span class="stat"><span class="stat-dot done"></span><span id="stat-done">0</span></span>
-      <span class="stat"><span class="stat-dot overdue"></span><span id="stat-overdue">0</span></span>
+      <span class="stat" title="Open tasks"><span class="stat-dot active"></span><span id="stat-active">0</span></span>
+      <span class="stat" title="Completed tasks"><span class="stat-dot done"></span><span id="stat-done">0</span></span>
+      <span class="stat" title="Overdue tasks"><span class="stat-dot overdue"></span><span id="stat-overdue">0</span></span>
     </div>
     <div class="progress-track"><div class="progress-fill" id="progress-fill" style="width: 0%"></div></div>
     <div id="todo-content">Loading...</div>
     <div class="input-bar">
-      <textarea class="input-field" id="ai-input" placeholder="Type a task, command, or '整理一下格式' to clean up..." rows="1" autocomplete="off" spellcheck="false"></textarea>
-      <span class="send-btn" id="ai-send-btn">↑</span>
+      <textarea class="input-field" id="ai-input" aria-label="AI command" placeholder="Ask AI to add or update tasks…" rows="1" autocomplete="off" spellcheck="false"></textarea>
+      <button type="button" class="send-btn" id="ai-send-btn" title="Send to AI" aria-label="Send to AI">↑</button>
     </div>
-    <div class="ai-status" id="ai-status">AI processing...</div>
+    <div class="ai-status" id="ai-status" role="status"></div>
+    <div class="undo-bar" id="undo-bar" hidden><span id="undo-message" role="status"></span><button type="button" class="undo-btn">Undo</button></div>
+  </div>
+  <div class="task-editor-overlay" id="task-editor-overlay">
+    <form class="settings-modal task-editor" id="task-editor" role="dialog" aria-modal="true" aria-labelledby="task-editor-title" novalidate>
+      <div class="settings-title">
+        <span class="settings-title-text" id="task-editor-title">New Task</span>
+        <button type="button" class="settings-close task-editor-cancel" aria-label="Close">×</button>
+      </div>
+      <div class="settings-field">
+        <label class="settings-label" id="task-editor-text-label" for="task-editor-text">Task</label>
+        <input type="text" class="settings-input" id="task-editor-text" autocomplete="off" />
+      </div>
+      <div id="task-editor-details">
+        <div class="task-editor-row">
+          <div class="settings-field">
+            <label class="settings-label" for="task-editor-priority">Priority</label>
+            <select class="settings-input" id="task-editor-priority">
+              <option value="">None</option>
+              <option value="low">Low</option>
+              <option value="medium">Medium</option>
+              <option value="high">High</option>
+            </select>
+          </div>
+          <div class="settings-field">
+            <label class="settings-label" for="task-editor-due">Due date</label>
+            <input type="text" class="settings-input" id="task-editor-due" placeholder="YYYY-MM-DD" autocomplete="off" />
+          </div>
+        </div>
+        <div class="settings-field">
+          <label class="settings-label" for="task-editor-section">Category</label>
+          <select class="settings-input" id="task-editor-section"></select>
+        </div>
+      </div>
+      <div class="settings-actions">
+        <button type="button" class="settings-btn secondary task-editor-cancel">Cancel</button>
+        <button type="submit" class="settings-btn primary" id="task-editor-save">Add</button>
+      </div>
+      <div class="settings-status error" id="task-editor-status" role="alert"></div>
+    </form>
   </div>
   <div class="settings-overlay" id="settings-overlay">
     <div class="settings-modal">
@@ -955,7 +1039,7 @@ render: -> """
             <option value="vscode">VS Code</option>
             <option value="markedit">MarkEdit</option>
             <option value="textedit">TextEdit</option>
-            <option value="system">System default (.txt)</option>
+            <option value="system">System default</option>
           </select>
         </div>
       </div>
@@ -972,9 +1056,32 @@ render: -> """
 DELIMITER: '=========='
 
 _cachedContent: null
+_savedContent: null
+_saving: false
+_readVersion: 0
+_contentVersion: 0
 _commandHistory: []
 _historyIndex: -1
 _draftBeforeHistory: ""
+$dom: null
+
+_cacheDom: (domEl) ->
+  return @$dom if @$dom?.root?[0] == domEl
+  $root = $(domEl)
+  @$dom =
+    root: $root
+    statActive: $root.find('#stat-active')
+    statDone: $root.find('#stat-done')
+    statOverdue: $root.find('#stat-overdue')
+    progressFill: $root.find('#progress-fill')
+    todoContent: $root.find('#todo-content')
+    aiInput: $root.find('#ai-input')
+    aiSendBtn: $root.find('#ai-send-btn')
+    aiStatus: $root.find('#ai-status')
+    undoBar: $root.find('#undo-bar')
+    undoMessage: $root.find('#undo-message')
+    sections: []
+  @$dom
 
 escapeHtml: (value) ->
   String(value ? "")
@@ -984,312 +1091,465 @@ escapeHtml: (value) ->
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;")
 
-formatDueDate: (dueStr) ->
+formatDueDate: (dueStr, today = new Date()) ->
   return {text: "", status: "", days: null} unless dueStr
-  try
-    parts = dueStr.split('-')
-    return {text: dueStr, status: "unknown", days: null} if parts.length != 3
-    year = parseInt(parts[0])
-    month = parseInt(parts[1]) - 1
-    day = parseInt(parts[2])
-    dueDate = new Date(year, month, day)
-    today = new Date()
-    today.setHours(0, 0, 0, 0)
-    dueDate.setHours(0, 0, 0, 0)
-    delta = Math.round((dueDate - today) / 86400000)
-    if delta < 0
-      {text: "已过期 #{-delta}天", status: "overdue", days: delta}
-    else if delta == 0
-      {text: "今天", status: "today", days: 0}
-    else if delta == 1
-      {text: "明天", status: "tomorrow", days: 1}
-    else if delta <= 7
-      {text: "#{delta}天后", status: "soon", days: delta}
-    else
-      {text: dueStr, status: "future", days: delta}
-  catch
-    {text: dueStr, status: "unknown", days: null}
+  match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dueStr)
+  unknown = {text: dueStr, status: "unknown", days: null}
+  return unknown unless match
+  [year, month, day] = match.slice(1).map(Number)
+  return unknown if year == 0
+  dueDate = new Date(0)
+  dueDate.setUTCFullYear(year, month - 1, day)
+  return unknown unless dueDate.getUTCFullYear() == year and dueDate.getUTCMonth() == month - 1 and dueDate.getUTCDate() == day
+  todayDate = new Date(0)
+  todayDate.setUTCFullYear(today.getFullYear(), today.getMonth(), today.getDate())
+  delta = (dueDate - todayDate) / 86400000
+  if delta < 0
+    {text: "已过期 #{-delta}天", status: "overdue", days: delta}
+  else if delta == 0
+    {text: "今天", status: "today", days: 0}
+  else if delta == 1
+    {text: "明天", status: "tomorrow", days: 1}
+  else if delta <= 7
+    {text: "#{delta}天后", status: "soon", days: delta}
+  else
+    {text: dueStr, status: "future", days: delta}
 
 parseTaskLine: (line) ->
   indent = line.length - line.trimLeft().length
   stripped = line.trim()
-  completed = false
-
-  # New YAML format: "- [x] task text"
-  completedMarker = stripped.match(/^-\s*\[x\]\s*/i)
-  if completedMarker
-    completed = true
-    stripped = stripped.substring(completedMarker[0].length)
-  else if stripped.startsWith('- ')
-    stripped = stripped.substring(2)
-  else if stripped.startsWith('-')
-    stripped = stripped.substring(1).trim()
-  else if stripped.startsWith('·')
-    # Legacy · prefix
-    stripped = stripped.substring(1).trim()
-
+  marker = /^-\s*\[([x ])\]\s*/i.exec(stripped)
+  completed = marker?[1].toLowerCase() == 'x'
+  text = if marker then stripped.slice(marker[0].length) else stripped.replace(/^[-·]\s*/, '')
   priority = ""
   due = ""
-  text = stripped
 
-  # Legacy: pipe-separated metadata "task | p:high | d:2026-06-05"
-  if text.indexOf('|') >= 0 and not text.match(/^[a-z_]+:\s/i)
-    parts = text.split('|').map (p) -> p.trim()
-    text = parts[0] || ""
-    for token in parts.slice(1)
-      if token.startsWith('p:')
-        val = token.substring(2).toLowerCase()
-        priority = val if val in ['high', 'medium', 'low']
-      else if token.startsWith('d:')
-        due = token.substring(2)
-
-  dueInfo = @formatDueDate(due)
-  {indent, completed, text, priority, due, dueInfo}
+  # Read legacy metadata suffixes without dropping ordinary pipes in the task text.
+  parts = text.split('|')
+  while parts.length > 1
+    token = parts[parts.length - 1].trim()
+    if match = /^p:\s*(high|medium|low)$/i.exec(token)
+      priority = match[1].toLowerCase() unless priority
+    else if match = /^d:\s*(.+)$/i.exec(token)
+      due = match[1].trim() unless due
+    else
+      break
+    parts.pop()
+  text = parts.join('|').trim()
+  {indent, completed, text, priority, due}
 
 parseMetaLine: (line) ->
-  stripped = line.trim()
-  return {} unless stripped
-  m = stripped.match(/^(priority|due)\s*:\s*(.+)$/i)
-  if m
-    key = m[1].toLowerCase()
-    val = m[2].trim()
-    return {priority: val.toLowerCase()} if key == 'priority' and val.toLowerCase() in ['high', 'medium', 'low']
-    return {due: val} if key == 'due'
-  {}
+  match = /^(priority|due)\s*:\s*(.*)$/i.exec(line.trim())
+  return null unless match
+  value = match[2].trim()
+  if match[1].toLowerCase() == 'priority'
+    value = value.toLowerCase()
+    {priority: if value in ['high', 'medium', 'low'] then value else ""}
+  else
+    {due: value}
 
 parseSectionHeader: (stripped) ->
-  return null unless stripped
-  return null unless stripped.startsWith('#')
-  s = stripped.replace(/^#+/, '').trim()
-  s = s.replace(/^\=+|\=+$/g, '').trim()
-  return null unless s
-  s
+  return null unless stripped?.startsWith('#')
+  stripped.replace(/^#+/, '').trim().replace(/^\=+|\=+$/g, '').trim() || null
+
+_contentStart: (lines) ->
+  foundDelimiter = false
+  for line, index in lines when line.trim() == @DELIMITER
+    return index + 1 if foundDelimiter
+    foundDelimiter = true
+  0
 
 parseTodo: (content) ->
-  return {sections: [], activeCount: 0, doneCount: 0, overdueCount: 0} unless content
-  lines = content.split('\n')
-  delimiterCount = 0
-  startIndex = 0
-  if lines.length > 0 and lines[0].trim() == @DELIMITER
-    delimiterCount++
-  for line, i in lines
-    continue if i == 0 and line.trim() == @DELIMITER
-    if line.trim() == @DELIMITER
-      delimiterCount++
-      if delimiterCount >= 2
-        startIndex = i + 1
-        break
-  contentLines = lines.slice(startIndex)
+  lines = (content ? "").split('\n')
+  startIndex = @_contentStart(lines)
   currentSection = null
   sections = []
   doneTasks = []
-  hasHeader = false
+  tasksByLine = {}
+  ancestors = []
   activeCount = 0
   overdueCount = 0
-  pendingTask = null
 
-  for line, i in contentLines
-    originalLineNum = startIndex + i
+  for line, index in lines when index >= startIndex
     stripped = line.trim()
-    if not stripped
-      pendingTask = null
+    continue unless stripped
+    if stripped == @DELIMITER
+      ancestors = []
       continue
-    sectionTitle = @parseSectionHeader(stripped)
-    if sectionTitle
-      hasHeader = true
-      if currentSection?
-        sections.push(currentSection)
-      currentSection = {title: sectionTitle, deletable: true, tasks: []}
-      pendingTask = null
+    if title = @parseSectionHeader(stripped)
+      currentSection = {title, line: index, deletable: true, tasks: []}
+      sections.push(currentSection)
+      ancestors = []
       continue
     indent = line.length - line.trimLeft().length
-    isIndented = indent >= 2
-    if isIndented and pendingTask
-      meta = @parseMetaLine(line)
-      if meta.priority
-        pendingTask.priority = meta.priority
-        pendingTask.dueInfo = @formatDueDate(pendingTask.due)
-      else if meta.due
-        wasOverdue = pendingTask.dueInfo?.status == 'overdue'
-        pendingTask.due = meta.due
-        pendingTask.dueInfo = @formatDueDate(meta.due)
-        if !wasOverdue and pendingTask.dueInfo?.status == 'overdue'
-          overdueCount++
-      else
-        subTask = @parseTaskLine(line)
-        subTask.id = originalLineNum
-        subTask.line = originalLineNum
-        subTask.section = currentSection.title
-        subTask.indent = indent
-        if subTask.completed
-          doneTasks.push(subTask)
-          # Keep the sub-task as pendingTask so its own meta lines (priority/due)
-          # are still associated with it. Meta lines attach to pendingTask based
-          # on their indent; sibling sub-tasks at the same indent will replace
-          # pendingTask (which is fine — meta below them belongs to them).
-          pendingTask = subTask
-        else
-          activeCount++
-          overdueCount++ if subTask.dueInfo?.status == 'overdue'
-          currentSection.tasks.push(subTask)
-          pendingTask = subTask
+    ancestors.pop() while ancestors.length > 0 and ancestors[ancestors.length - 1].indent >= indent
+    parent = ancestors[ancestors.length - 1]
+    if meta = @parseMetaLine(line)
+      if parent?
+        parent.priority = meta.priority if meta.priority?
+        parent.due = meta.due if meta.due?
+        parent.metadataLines.push(index)
       continue
-    if !currentSection?
-      currentSection = {title: "Inbox", deletable: false, tasks: [], _implicit: true}
+    unless currentSection?
+      currentSection = {title: "Inbox", line: -1, deletable: false, tasks: []}
+      sections.push(currentSection)
     task = @parseTaskLine(line)
-    task.id = originalLineNum
-    task.line = originalLineNum
+    task.id = task.line = index
     task.section = currentSection.title
+    task.sectionLine = currentSection.line
+    task.parentLine = parent?.line
+    task.metadataLines = []
+    tasksByLine[index] = task
+    ancestors.push(task)
     if task.completed
       doneTasks.push(task)
-      pendingTask = task
     else
-      activeCount++
-      overdueCount++ if task.dueInfo?.status == 'overdue'
       currentSection.tasks.push(task)
-      pendingTask = task
-  if currentSection?
-    sections.push(currentSection)
-  if sections.length > 0 and sections[0]._implicit and sections[0].tasks.length == 0 and hasHeader
+      activeCount++
+
+  today = new Date()
+  for own index, task of tasksByLine
+    task.dueInfo = @formatDueDate(task.due, today)
+    overdueCount++ if !task.completed and task.dueInfo.status == 'overdue'
+  if sections.length > 1 and sections[0].line == -1 and sections[0].tasks.length == 0
     sections.shift()
   doneCount = doneTasks.length
-  if doneTasks.length > 0
-    sections.push({title: "Done", deletable: false, tasks: doneTasks, allow_add: false, clearable: true})
-  {sections, activeCount, doneCount, overdueCount}
+  if doneCount > 0
+    sections.push({title: "Done", line: null, deletable: false, tasks: doneTasks, allow_add: false, clearable: true})
+  {sections, tasksByLine, activeCount, doneCount, overdueCount}
 
 renderOutput: (content, domEl) ->
+  $d = @_cacheDom(domEl)
+  day = new Date().toDateString()
+  return if $d.renderedContent == content and $d.renderedDay == day
   try
     data = @parseTodo(content)
     total = data.activeCount + data.doneCount
     progress = if total > 0 then Math.round(data.doneCount / total * 100) else 0
-    
-    $(domEl).find('#stat-active').text(data.activeCount)
-    $(domEl).find('#stat-done').text(data.doneCount)
-    $(domEl).find('#stat-overdue').text(data.overdueCount) if data.overdueCount > 0
-    $(domEl).find('#progress-fill').css('width', progress + '%')
-    
-    html = ""
-    if data.sections.length == 0
-      html = "<div class='empty-state'><div class='empty-state-icon'>✎</div><div class='empty-state-text'>Add your first task</div></div>"
-    
-    for section in data.sections
-      sectionTitle = section.title ? ""
-      taskCount = if section.tasks then section.tasks.length else 0
-      
-      actions = ""
-      if section.allow_add != false
-        actions += "<span class='sec-btn add-btn' title='Add task' data-section='#{@escapeHtml(sectionTitle)}'>+</span>"
-      if section.clearable
-        actions += "<span class='sec-btn clear-btn' title='Clear done'>🆑</span>"
-      if section.deletable != false
-        actions += "<span class='sec-btn delete-section-btn' title='Delete' data-section='#{@escapeHtml(sectionTitle)}'>×</span>"
-      
-      html += "<div class='section'>"
-      html += "<div class='section-header'>"
-      html += "<div class='section-left'><span class='section-dot'></span><span class='section-title'>#{@escapeHtml(sectionTitle)}</span><span class='section-count'>#{taskCount}</span></div>"
-      html += "<span class='section-actions'>#{actions}</span>"
-      html += "</div>"
-      html += "<ul>"
-      
-      if taskCount == 0
-        html += "<li class='empty-section'>empty</li>"
-      
-      for task in section.tasks
-        completedClass = if task.completed then "completed" else ""
-        priority = task.priority ? ""
-        priorityClass = if priority then priority else "none"
-        level = Math.max(0, Math.floor((task.indent ? 0) / 2))
-        indentPx = level * 14
-        taskTypeClass = if level > 0 then "sub-task" else "parent-task"
-        overdueClass = if not task.completed and task.dueInfo?.status == 'overdue' then "overdue" else ""
 
-        dueHtml = ""
-        if task.dueInfo?.text
-          dueStatus = task.dueInfo.status ? ""
-          dueHtml = "<span class='tag #{@escapeHtml(dueStatus)}'>#{@escapeHtml(task.dueInfo.text)}</span>"
+    $d.statActive.text(data.activeCount)
+    $d.statDone.text(data.doneCount)
+    $d.statOverdue.text(data.overdueCount)
+    $d.progressFill.css('width', progress + '%')
 
-        html += "<li class='task-item #{taskTypeClass} #{completedClass} #{overdueClass}' data-id='#{task.id}' data-level='#{level}' data-priority='#{@escapeHtml(priority)}' data-due='#{@escapeHtml(task.due ? "")}' data-section='#{@escapeHtml(task.section ? sectionTitle)}' style='margin-left: #{indentPx}px'>"
-        html += "<div class='priority-bar #{priorityClass}'></div>"
-        html += "<div class='checkbox'></div>"
-        html += "<div class='task-body'>"
-        html += "<div class='task-text edit-task-btn'>#{@escapeHtml(task.text)}</div>"
-        html += "<div class='task-meta'>#{dueHtml}</div>"
-        html += "</div>"
-        html += "<div class='task-actions'>"
-        html += "<span class='task-btn add-sub-btn' title='Sub-task'>+</span>"
-        html += "<span class='task-btn delete-btn' title='Delete'>×</span>"
-        html += "</div>"
-        html += "</li>"
-      
-      html += "</ul></div>"
-    
-    $(domEl).find('#todo-content').html(html)
+    parts = (@_renderSection(section) for section in data.sections)
+    unless parts.length
+      parts.push("<div class='empty-state'><button type='button' class='sec-btn add-btn' data-section-line='-1'>＋ Add a task</button></div>")
+
+    list = $d.todoContent[0]
+    scroll = list.scrollTop
+    $d.todoContent.empty() unless $d.renderedContent?
+    existing = Array.from(list.children)
+    for html, i in parts when html != $d.sections[i]
+      if existing[i]
+        $(existing[i]).replaceWith(html)
+      else
+        $d.todoContent.append(html)
+    $(node).remove() for node in existing.slice(parts.length)
+    list.scrollTop = scroll
+    $d.sections = parts
+    $d.renderedContent = content
+    $d.renderedDay = day
   catch e
-    $(domEl).find('#todo-content').html("<div class='error'>Parse Error</div>")
+    $d.todoContent.html("<div class='error'>Could not read tasks</div>")
+    $d.renderedContent = null
+    $d.sections = []
     console.error(e)
 
+_renderSection: (section) ->
+  sectionTitle = section.title ? ""
+  taskCount = section.tasks?.length ? 0
+  esc = @escapeHtml
+
+  actions = []
+  line = section.line
+  actions.push("<button type='button' class='sec-btn add-btn' title='Add task' aria-label='Add task to #{esc(sectionTitle)}' data-section-line='#{line}'>+</button>") if section.allow_add != false
+  actions.push("<button type='button' class='sec-btn clear-btn' title='Clear completed tasks' aria-label='Clear completed tasks'>🆑</button>") if section.clearable
+  actions.push("<button type='button' class='sec-btn delete-section-btn' title='Delete category' aria-label='Delete category #{esc(sectionTitle)}' data-section-line='#{line}'>×</button>") if section.deletable != false
+
+  h = []
+  h.push("<div class='section'>")
+  h.push("<div class='section-header'>")
+  h.push("<div class='section-left'><span class='section-dot'></span><span class='section-title' title='#{esc(sectionTitle)}'>#{esc(sectionTitle)}</span><span class='section-count'>#{taskCount}</span></div>")
+  h.push("<span class='section-actions'>#{actions.join('')}</span>")
+  h.push("</div><ul>")
+
+  if taskCount == 0
+    h.push("<li class='empty-section'>empty</li>")
+  else
+    for task in section.tasks
+      h.push(@_renderTask(task, sectionTitle))
+
+  h.push("</ul></div>")
+  h.join('')
+
+_renderTask: (task, sectionTitle) ->
+  esc = @escapeHtml
+  completedClass = if task.completed then "completed" else ""
+  priority = task.priority ? ""
+  priorityClass = if priority then priority else "none"
+  level = Math.max(0, Math.floor((task.indent ? 0) / 2))
+  indentPx = Math.min(level, 6) * 14
+  taskTypeClass = if level > 0 then "sub-task" else "parent-task"
+  overdueClass = if not task.completed and task.dueInfo?.status == 'overdue' then "overdue" else ""
+  checkLabel = if task.completed then "Reopen" else "Complete"
+  text = esc(task.text)
+
+  dueHtml = ""
+  if task.dueInfo?.text
+    dueStatus = if task.completed then "" else task.dueInfo.status
+    dueText = if task.completed then task.due else task.dueInfo.text
+    dueHtml = "<span class='tag #{esc(dueStatus)}' title='#{esc(task.due)}'>#{esc(dueText)}</span>"
+
+  [
+    "<li class='task-item #{taskTypeClass} #{completedClass} #{overdueClass}' data-id='#{task.id}' data-priority='#{esc(priority)}' data-due='#{esc(task.due)}' data-section='#{esc(task.section ? sectionTitle)}' data-section-line='#{task.sectionLine}' style='margin-left: #{indentPx}px'>",
+    "<div class='priority-bar #{priorityClass}' title='#{esc(priority)}'></div>",
+    "<button type='button' class='checkbox' aria-label='#{checkLabel} #{text}'></button>",
+    "<div class='task-body'>",
+    "<button type='button' class='task-text edit-task-btn' title='Edit task'>#{text}</button>",
+    "<div class='task-meta'>#{dueHtml}</div>",
+    "</div>",
+    "<div class='task-actions'>",
+    "<button type='button' class='task-btn add-sub-btn' title='Add sub-task' aria-label='Add sub-task to #{text}'>+</button>",
+    "<button type='button' class='task-btn delete-btn' title='Delete task' aria-label='Delete #{text}'>×</button>",
+    "</div></li>"
+  ].join('')
+
 update: (output, domEl) ->
-  @_cachedContent = output
-  @renderOutput(output, domEl)
+  unless @_saving
+    @_savedContent = output
+    if output != @_cachedContent
+      @_cachedContent = output
+      @_contentVersion++
+      @_clearUndo(domEl)
+  @renderOutput(@_cachedContent ? "", domEl)
 
 saveAndRefresh: (content, domEl) ->
+  return if content == @_cachedContent
+  @_clearUndo(domEl)
   @_cachedContent = content
+  @_contentVersion++
   @renderOutput(content, domEl)
-  safeContent = content.replace(/'/g, "'\\''")
-  # Write to todo.yaml. If a legacy todo.txt exists, remove it (one-time migration).
+  @_savePending(domEl)
+
+_fileLookup: """
+  file="$HOME/Documents/todo.yaml"
+  legacy="$HOME/Documents/todo.txt"
+  source="$file"
+  if [ ! -e "$file" ] && [ ! -L "$file" ]; then
+    source="$legacy"
+  fi
+"""
+
+_readData: (callback) ->
+  return callback(null, @_cachedContent ? "") if @_saving
+  version = ++@_readVersion
+  revision = @_contentVersion
   @run """
-    echo '#{safeContent}' > "$HOME/Documents/todo.yaml" && \
-    [ ! -f "$HOME/Documents/todo.txt" ] || rm -f "$HOME/Documents/todo.txt"
-  """
+    #{@_fileLookup}
+    if [ -f "$source" ]; then
+      cat "$source"
+    elif [ -e "$source" ] || [ -L "$source" ]; then
+      printf '%s' 'The agenda file could not be read.' >&2
+    fi
+  """, (err, output) =>
+    if version != @_readVersion or revision != @_contentVersion or @_saving
+      return callback(null, @_cachedContent ? "")
+    callback(err, if err then (@_cachedContent ? "") else (output ? ""))
+
+_savePending: (domEl) ->
+  return if @_saving or @_cachedContent == @_savedContent
+  content = @_cachedContent
+  expected = @_savedContent ? ""
+  quote = (value) -> "'" + value.replace(/'/g, "'\\''") + "'"
+  @_saving = true
+  # Serialise widget writes across screens and replace the file only if it still matches our last read.
+  @run """
+    exec 9>>"$HOME/Documents/.desktop-agenda.lock" || exit 1
+    lockf -t 5 9 || exit 1
+    #{@_fileLookup}
+    destination="$file"
+    if [ -L "$file" ]; then
+      destination=$(realpath "$file") || exit 1
+    fi
+    temp=$(mktemp "$destination.tmp.XXXXXX") || exit 1
+    trap 'rm -f "$temp"' EXIT
+    if [ -f "$source" ]; then
+      cp -p "$source" "$temp" || exit 1
+    fi
+    printf '%s' #{quote(content)} > "$temp" || exit 1
+    #{@_fileLookup}
+    if [ ! -e "$source" ] && [ ! -L "$source" ]; then
+      source=/dev/null
+    fi
+    if ! printf '%s' #{quote(expected)} | cmp -s - "$source"; then
+      printf '%s' conflict
+      exit 0
+    fi
+    mv -f "$temp" "$destination" || exit 1
+    printf '%s' saved
+  """, (err, output) =>
+    @_saving = false
+    if !err and output == 'saved'
+      @_savedContent = content
+      return @_savePending(domEl)
+    conflict = !err and output == 'conflict'
+    @_cachedContent = @_savedContent ? ""
+    @_contentVersion++
+    @_clearUndo(domEl)
+    @renderOutput(@_cachedContent, domEl)
+    if conflict
+      @_refreshData(domEl)
+      @_showError(@_cacheDom(domEl).aiStatus, 'The file changed outside Agenda. Your last change was not saved.')
+    else
+      @_showError(@_cacheDom(domEl).aiStatus, 'Could not save tasks. Check access to todo.yaml and try again.')
+
+_clearUndo: (domEl) ->
+  clearTimeout(@_undoTimer)
+  @_undo = null
+  @_cacheDom(domEl).undoBar.prop('hidden', true)
+
+_saveWithUndo: (lines, message, domEl) ->
+  previous = @_cachedContent
+  next = lines.join('\n')
+  return if previous == next
+  @saveAndRefresh(next, domEl)
+  @_undo = {previous, next}
+  $d = @_cacheDom(domEl)
+  $d.undoMessage.text(message)
+  $d.undoBar.prop('hidden', false)
+  @_undoTimer = setTimeout((=> @_clearUndo(domEl)), 10000)
 
 getCachedLines: ->
   (@_cachedContent ? "").split('\n')
 
 toggleLine: (lines, lineNum) ->
-  return lines unless 0 <= lineNum < lines.length
+  task = @parseTodo(lines.join('\n')).tasksByLine[lineNum]
+  return lines unless task?
   line = lines[lineNum]
-  stripped = line.trim()
-  # Skip headers, delimiters, and meta lines (priority:/due:) — they are not tasks.
-  return lines if stripped.startsWith('#') or stripped == @DELIMITER
-  return lines if /^(priority|due)\s*:/i.test(stripped)
-  indent = line.length - line.trimLeft().length
-  prefix = line.substring(0, indent)
-  content = line.substring(indent)
+  prefix = line.slice(0, task.indent)
+  body = line.slice(task.indent).replace(/^-\s*\[[x ]\]\s*|^[-·]\s*/i, '')
+  result = lines.slice()
+  result[lineNum] = prefix + (if task.completed then '- ' else '- [x] ') + body
+  result
 
-  if /^\s*-\s*\[x\]/i.test(content)
-    newContent = content.replace(/-\s*\[x\]\s*/i, '- ')
-  else if /^\s*-\s/.test(content)
-    newContent = content.replace(/^-\s/, '- [x] ')
-  else if /^\s*-/.test(content)
-    newContent = content.replace(/^-/, '- [x] ')
-  else if /^\s*·/.test(content)
-    newContent = content.replace(/^·\s*/, '- [x] ')
-  else
-    newContent = '- [x] ' + content.trimLeft()
+findSectionBounds: (lines, sectionLine) ->
+  start = @_contentStart(lines)
+  return null unless Number.isInteger(sectionLine)
+  unless sectionLine == -1
+    return null unless sectionLine >= start and @parseSectionHeader(lines[sectionLine]?.trim())
+    start = sectionLine + 1
+  finish = start
+  finish++ while finish < lines.length and !@parseSectionHeader(lines[finish].trim())
+  [start, finish]
 
-  # Do NOT add a trailing '\n' here — lines[] stores content without terminators.
-  # The caller joins with '\n' which provides separation.
-  lines[lineNum] = prefix + newContent
-  lines
-
-deleteLine: (lines, lineNum) ->
-  return lines unless 0 <= lineNum < lines.length
-  lines.slice(0, lineNum).concat(lines.slice(lineNum + 1))
-
-findSectionBounds: (lines, sectionTitle) ->
-  target = sectionTitle.trim()
-  for line, i in lines
+_taskEnd: (lines, task) ->
+  index = task.line + 1
+  while index < lines.length
+    line = lines[index]
     stripped = line.trim()
-    continue unless stripped.startsWith('#')
-    title = stripped.replace(/^#+/, '').trim()
-    if title == target
-      nextHeader = lines.length
-      for j in [i + 1...lines.length]
-        if lines[j].trim().startsWith('#')
-          nextHeader = j
-          break
-      return [i, nextHeader]
-  null
+    break if @parseSectionHeader(stripped) or stripped == @DELIMITER
+    break if stripped and line.length - line.trimLeft().length <= task.indent
+    index++
+  index-- while index > task.line + 1 and !lines[index - 1].trim()
+  index
+
+_addTask: (lines, sectionLine, text) ->
+  text = text.replace(/[\r\n]+/g, ' ').trim()
+  return lines unless text
+  bounds = @findSectionBounds(lines, sectionLine)
+  return lines unless bounds?
+  [start, finish] = bounds
+  finish-- while finish > start and !lines[finish - 1].trim()
+  result = lines.slice()
+  result.splice(finish, 0, "- #{text}")
+  result
+
+_addSubTask: (lines, id, text) ->
+  text = text.replace(/[\r\n]+/g, ' ').trim()
+  task = @parseTodo(lines.join('\n')).tasksByLine[id]
+  return lines unless text and task?
+  prefix = lines[id].slice(0, task.indent)
+  result = lines.slice()
+  result.splice(@_taskEnd(lines, task), 0, "#{prefix}  - #{text}")
+  result
+
+_addSection: (lines, name) ->
+  title = @parseSectionHeader("# #{name.replace(/[\r\n]+/g, ' ')}")
+  return lines unless title
+  sections = @parseTodo(lines.join('\n')).sections
+  return lines if sections.some((section) -> section.line >= 0 and section.title == title)
+  result = lines.slice()
+  result.pop() while result.length > 0 and !result[result.length - 1].trim()
+  result.push('') if result.length > 0
+  result.push("# #{title}")
+  result.push('') if lines.length > 0 and lines[lines.length - 1] == ''
+  result
+
+_editTask: (lines, id, changes) ->
+  task = @parseTodo(lines.join('\n')).tasksByLine[id]
+  return lines unless task?
+  text = (changes.text ? task.text).replace(/[\r\n]+/g, ' ').trim()
+  return lines unless text
+  priority = changes.priority ? task.priority
+  due = changes.due ? task.due
+  sectionLine = changes.sectionLine ? task.sectionLine
+  return lines if text == task.text and priority == task.priority and due == task.due and sectionLine == task.sectionLine
+  finish = @_taskEnd(lines, task)
+  destination = null
+  if sectionLine != task.sectionLine
+    destination = @findSectionBounds(lines, sectionLine)
+    return lines unless destination?
+  prefix = if destination? then '' else lines[id].slice(0, task.indent)
+  marker = if task.completed then '- [x]' else '-'
+  edited = ["#{prefix}#{marker} #{text}"]
+  edited.push("#{prefix}  priority: #{priority}") if priority
+  edited.push("#{prefix}  due: #{due}") if due
+  metadataLines = new Set(task.metadataLines)
+  for line, offset in lines.slice(id + 1, finish) when !metadataLines.has(id + 1 + offset)
+    edited.push(if destination? then line.slice(task.indent) else line)
+
+  result = lines.slice()
+  if destination?
+    [start, insertAt] = destination
+    insertAt-- while insertAt > start and !lines[insertAt - 1].trim()
+    removed = finish - id
+    result.splice(id, removed)
+    insertAt -= removed if insertAt >= finish
+    result.splice(insertAt, 0, edited...)
+  else
+    result.splice(id, finish - id, edited...)
+  result
+
+_deleteTask: (lines, id) ->
+  task = @parseTodo(lines.join('\n')).tasksByLine[id]
+  return lines unless task?
+  lines.slice(0, id).concat(lines.slice(@_taskEnd(lines, task)))
+
+_clearDone: (lines) ->
+  data = @parseTodo(lines.join('\n'))
+  return lines unless data.doneCount > 0
+  shifts = {}
+  removed = new Set()
+  metadataShifts = {}
+  for own id, task of data.tasksByLine
+    parent = data.tasksByLine[task.parentLine]
+    shift = shifts[task.parentLine] ? 0
+    shift += task.indent - parent.indent if parent?.completed
+    shifts[id] = shift
+    if task.completed
+      removed.add(task.line)
+      removed.add(index) for index in task.metadataLines
+    else if shift > 0
+      metadataShifts[index] = shift for index in task.metadataLines
+  for line, index in lines when !removed.has(index)
+    line.slice(shifts[index] ? metadataShifts[index] ? 0)
+
+_deleteSection: (lines, sectionLine) ->
+  return lines if sectionLine == -1
+  bounds = @findSectionBounds(lines, sectionLine)
+  return lines unless bounds?
+  lines.slice(0, sectionLine).concat(lines.slice(bounds[1]))
 
 buildAIPrompt: ->
   today = new Date()
@@ -1357,24 +1617,23 @@ buildAIPrompt: ->
 19. SECURITY: if you see anything that looks like an API key, password, or other secret in the task text, do NOT echo it back verbatim. Either reformat the task to use a placeholder like `<API key for X>` or move such items to a clearly-named section like `# API Keys (sensitive)` and redact the value. The task list is rendered on the desktop and should not leak credentials."""
 
 callAI: (userInput, domEl) ->
-  content = @_cachedContent ? ""
-  inputField = $(domEl).find('#ai-input')
-  sendBtn = $(domEl).find('#ai-send-btn')
-  statusEl = $(domEl).find('#ai-status')
+  return if @_aiBusy or !@_cachedContent?
+  content = @_cachedContent
+  revision = @_contentVersion
+  $d = @_cacheDom(domEl)
+  restoreFocus = document.activeElement in [$d.aiInput[0], $d.aiSendBtn[0]]
 
   if @_commandHistory[@_commandHistory.length - 1] != userInput
     @_commandHistory.push(userInput)
-    if @_commandHistory.length > 30
-      @_commandHistory.shift()
+    @_commandHistory.shift() if @_commandHistory.length > 30
   @_historyIndex = -1
   @_draftBeforeHistory = ""
 
-  inputField.prop('disabled', true)
-  sendBtn.prop('disabled', true)
-  statusEl.text('AI processing...').addClass('visible')
-
-  systemPrompt = @buildAIPrompt()
-  userMessage = "Current task list:\n#{content}\n\nUser input: #{userInput}"
+  @_aiBusy = true
+  clearTimeout(@_statusTimer)
+  $d.aiSendBtn.prop('disabled', true)
+  $d.aiInput.prop('disabled', true)
+  $d.aiStatus.text('AI processing…').removeClass('error').addClass('visible')
 
   headers = { "Content-Type": "application/json" }
   if @AI_CONFIG.apiKey
@@ -1383,53 +1642,72 @@ callAI: (userInput, domEl) ->
   requestBody = JSON.stringify({
     model: @AI_CONFIG.model
     messages: [
-      { role: "system", content: systemPrompt }
-      { role: "user", content: userMessage }
+      { role: "system", content: @buildAIPrompt() }
+      { role: "user", content: "Current task list:\n#{content}\n\nUser input: #{userInput}" }
     ]
     temperature: 0.3
   })
 
-  self = @
+  controller = new AbortController()
+  timeout = setTimeout((-> controller.abort()), 90000)
   fetch(@AI_CONFIG.apiUrl, {
     method: "POST"
     headers: headers
     body: requestBody
+    signal: controller.signal
   })
-  .then (response) ->
-    if !response.ok
-      throw new Error("HTTP " + response.status)
-    response.json()
-  .then (data) ->
-    inputField.prop('disabled', false)
-    sendBtn.prop('disabled', false)
-    statusEl.removeClass('visible').text('AI processing...')
-    @_resetInput(domEl)
+  .then (response) =>
+    return response.json() if response.ok
+    response.json().catch(-> {}).then (data) =>
+      throw new Error(@_friendlyHttpError(response.status, data?.error?.message || data?.message || ""))
+  .then (data) =>
+    choice = data.choices?[0]
+    if choice?.finish_reason == 'length'
+      throw new Error('The AI response was cut off. Try a smaller change.')
+    raw = choice?.message?.content
+    unless typeof raw == 'string'
+      throw new Error(data.base_resp?.status_msg || 'Unexpected AI response.')
+    newContent = raw.trim()
+    newContent = newContent.replace(/^```[a-z]*[ \t]*\r?\n?/i, '').replace(/\r?\n?```$/, '')
+    newContent = newContent.replace(/<think\s*\/?>[\s\S]*?<\/think\s*\/?>/gi, '').trim()
+    totalTokens = parseInt(data.usage?.total_tokens, 10) || 0
+    @_recordTokenUsage(totalTokens, domEl) if totalTokens > 0
+    if revision != @_contentVersion
+      throw new Error('Tasks changed while AI was working. Send the command again to apply it to the latest list.')
+    if !newContent or !/^[ \t]*(?:-|\u00b7|#)[ \t]/m.test(newContent)
+      throw new Error('AI did not return a task list. Try rephrasing your command.')
+    @saveAndRefresh(newContent, domEl)
+    $d.aiInput.val('')
+    $d.aiStatus.removeClass('visible').text('')
+  .catch (err) =>
+    message = if err.name == 'AbortError' then 'AI timed out. Try again.' else err.message
+    @_showError($d.aiStatus, message)
+  .finally =>
+    clearTimeout(timeout)
+    @_aiBusy = false
+    $d.aiInput.prop('disabled', false)
+    $d.aiSendBtn.prop('disabled', false)
+    @_autoResize(domEl)
+    $d.aiInput[0].focus({preventScroll: true}) if restoreFocus and document.activeElement == document.body
 
-    if data.choices?[0]?.message?.content
-      newContent = data.choices[0].message.content.trim()
-      newContent = newContent.replace(/^```[a-z]*\n?/i, '').replace(/\n?```$/, '')
-      newContent = newContent.replace(/<think\s*\/?>[\s\S]*?<\/think\s*\/?>/gi, '')
-      newContent = newContent.trim()
-      totalTokens = parseInt(data.usage?.total_tokens) || 0
-      if totalTokens > 0
-        self._recordTokenUsage(totalTokens, domEl)
-      if newContent.length > 0
-        self.saveAndRefresh(newContent, domEl)
-      else
-        self._showError(statusEl, "Empty response, list unchanged")
-    else if data.base_resp?.status_msg
-      self._showError(statusEl, "AI: " + data.base_resp.status_msg)
-    else
-      self._showError(statusEl, "Unexpected response format")
-  .catch (err) ->
-    inputField.prop('disabled', false)
-    sendBtn.prop('disabled', false)
-    self._showError(statusEl, "Failed: " + (err.message || err))
-    console.error("AI error:", err)
+# Map HTTP status codes to user-friendly messages
+_friendlyHttpError: (status, detail) ->
+  msg = switch status
+    when 401 then "API Key 无效或已过期，请在设置中检查"
+    when 402 then "AI 额度已用完，请充值或更换 API 提供商"
+    when 403 then "无权访问该 API，请检查 Key 权限"
+    when 404 then "API 地址或模型名有误，请检查设置"
+    when 429 then "请求过于频繁，请稍后再试"
+    when 500 then "AI 服务内部错误，请稍后重试"
+    when 502 then "AI 服务网关错误，请稍后重试"
+    when 503 then "AI 服务暂时不可用，请稍后重试"
+    else "请求失败 (HTTP #{status})"
+  if detail then "#{msg}\n#{detail}" else msg
 
 _showError: (statusEl, msg) ->
+  clearTimeout(@_statusTimer)
   statusEl.text(msg).addClass('visible error')
-  setTimeout (=> statusEl.removeClass('visible error').text('AI processing...')), 4000
+  @_statusTimer = setTimeout((-> statusEl.removeClass('visible error').text('')), 6500)
 
 _tokenUsageCache: null
 
@@ -1538,7 +1816,8 @@ _loadStoredConfig: ->
       @AI_CONFIG.apiUrl = String(stored.apiUrl || @AI_CONFIG.apiUrl)
       @AI_CONFIG.apiKey = String(if stored.apiKey != null then stored.apiKey else @AI_CONFIG.apiKey)
       @AI_CONFIG.model = String(stored.model || @AI_CONFIG.model)
-      @TOKEN_CONFIG.monthlyBudget = parseInt(stored.monthlyBudget) || @TOKEN_CONFIG.monthlyBudget
+      budget = parseInt(stored.monthlyBudget, 10)
+      @TOKEN_CONFIG.monthlyBudget = budget if budget >= 0
       @_editorChoice = if stored.editor and @EDITORS[stored.editor] then stored.editor else null
   catch
     pass
@@ -1608,21 +1887,26 @@ _resetStoredConfig: ->
 _openSettings: (domEl) ->
   $(domEl).find('#setting-api-url').val(@AI_CONFIG.apiUrl)
   $(domEl).find('#setting-api-key').val(@AI_CONFIG.apiKey).attr('type', 'password')
+  $(domEl).find('#setting-api-key-eye').text('👁')
   $(domEl).find('#setting-model').val(@AI_CONFIG.model)
   $(domEl).find('#setting-budget').val(@TOKEN_CONFIG.monthlyBudget)
   $(domEl).find('#setting-editor').val(@_editorChoice ? "auto")
   $(domEl).find('#settings-status').text('').removeClass('error')
   $(domEl).find('#settings-overlay').addClass('visible')
-  setTimeout (=> $(domEl).find('#setting-api-key').focus()), 100
+  $(domEl).find('.todo-container').attr('inert', '')
+  $(domEl).find('#setting-api-key').focus()
 
 _closeSettings: (domEl) ->
-  $(domEl).find('#settings-overlay').removeClass('visible')
+  $root = $(domEl)
+  $root.find('#settings-overlay').removeClass('visible')
+  $root.find('.todo-container').removeAttr('inert')
+  $root.find('.settings-btn-icon').focus()
 
 _saveSettingsFromUI: (domEl) ->
   apiUrl = $(domEl).find('#setting-api-url').val().trim()
   apiKey = $(domEl).find('#setting-api-key').val()
   model = $(domEl).find('#setting-model').val().trim()
-  budget = parseInt($(domEl).find('#setting-budget').val()) || 0
+  budget = Math.max(0, parseInt($(domEl).find('#setting-budget').val(), 10) || 0)
   editor = $(domEl).find('#setting-editor').val()
   $status = $(domEl).find('#settings-status').removeClass('error')
 
@@ -1654,48 +1938,139 @@ _saveSettingsFromUI: (domEl) ->
     $status.text('Failed to save').addClass('error')
 
 _autoResize: (domEl) ->
-  $input = $(domEl).find('#ai-input')
-  return unless $input.length
+  $input = @_cacheDom(domEl).aiInput
+  return unless $input?.length
   return if $input.prop('disabled')
-  $input[0].style.height = 'auto'
-  naturalH = $input[0].scrollHeight
-  $input[0].style.height = Math.min(110, Math.max(28, naturalH)) + 'px'
-  $input[0].scrollTop = $input[0].scrollHeight
+  el = $input[0]
+  scroll = el.scrollTop
+  el.style.height = 'auto'
+  el.style.height = Math.min(110, Math.max(28, el.scrollHeight + 2)) + 'px'
+  el.scrollTop = scroll
 
 _resetInput: (domEl) ->
-  $input = $(domEl).find('#ai-input')
+  $input = @$dom?.aiInput ? $(domEl).find('#ai-input')
   $input.val('')
   @_autoResize(domEl)
 
 afterRender: (domEl) ->
+  $d = @_cacheDom(domEl)
+  @_showError($d.aiStatus, 'Could not read tasks. Check access to todo.yaml and refresh.') if @_initialReadError
   @_loadStoredConfig()
   @_loadTokenUsage (usage) =>
     @_renderTokenRing(domEl)
+  @_bindEvents(domEl)
 
-  refreshData = =>
-    @run "cat \"$HOME/Documents/todo.yaml\" 2>/dev/null || cat \"$HOME/Documents/todo.txt\" 2>/dev/null || echo ''", (err, output) =>
-      if !err && output?
-        @_cachedContent = output
-        @renderOutput(output, domEl)
+_openTaskEditor: (domEl, state) ->
+  $root = $(domEl)
+  $form = $root.find('#task-editor')
+  state.snapshot = @_cachedContent ? ""
+  @_taskEditor = state
 
-  showInputDialog = (titleText, promptText, defaultValue, callback) =>
-    safeTitle = titleText.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/'/g, "\\'")
-    safePrompt = promptText.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/'/g, "\\'")
-    safeDefault = (defaultValue ? "").replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/'/g, "\\'")
-    script = "osascript -e 'tell application \"Finder\" to activate' -e 'tell application \"Finder\" to display dialog \"#{safePrompt}\" default answer \"#{safeDefault}\" with title \"#{safeTitle}\"' -e 'text returned of result'"
-    @run script, callback
+  title = switch state.kind
+    when 'edit' then 'Edit Task'
+    when 'subtask' then 'New Sub-task'
+    when 'section' then 'New Category'
+    else 'New Task'
+  isEdit = state.kind == 'edit'
+  isSection = state.kind == 'section'
+  $form.find('#task-editor-title').text(title)
+  $form.find('#task-editor-text-label').text(if isSection then 'Category name' else 'Task')
+  $form.find('#task-editor-save').text(if isEdit then 'Save' else 'Add').prop('disabled', false)
+  $form.find('#task-editor-status').text('')
+  $form.find('#task-editor-text').val(state.text ? '')
+  $form.find('#task-editor-details').toggle(isEdit)
 
+  if isEdit
+    $form.find('#task-editor-priority').val(state.priority ? '')
+    $form.find('#task-editor-due').val(state.due ? '')
+    $sections = $form.find('#task-editor-section').empty()
+    sections = @parseTodo(state.snapshot).sections
+    hasInbox = sections.some((section) -> section.line >= 0 and section.title.toLowerCase() == 'inbox')
+    $sections.append($('<option>').val(-1).text(if hasInbox then 'Inbox (uncategorized)' else 'Inbox'))
+    for section in sections when section.allow_add != false and section.line != -1
+      $sections.append($('<option>').val(section.line).text(section.title))
+    $sections.val(String(state.sectionLine))
+    unless $sections.val()?
+      $sections.append($('<option>').val(state.sectionLine).text(state.section ? 'Inbox'))
+      $sections.val(String(state.sectionLine))
+
+  $root.find('#task-editor-overlay').addClass('visible')
+  $root.find('.todo-container').attr('inert', '')
+  $form.find('#task-editor-text')[0].focus()
+
+_closeTaskEditor: (domEl) ->
+  source = @_taskEditor?.source
+  @_taskEditor = null
+  $(domEl).find('#task-editor-overlay').removeClass('visible')
+  $(domEl).find('.todo-container').removeAttr('inert')
+  source.focus() if source and domEl.contains(source)
+
+_submitTaskEditor: (domEl) ->
+  state = @_taskEditor
+  return unless state
+  $form = $(domEl).find('#task-editor')
+  $error = $form.find('#task-editor-status').text('')
+  if state.snapshot != (@_cachedContent ? "")
+    $error.text('The task list changed. Reopen this form to save your edit.')
+    return
+
+  $text = $form.find('#task-editor-text')
+  nextText = $text.val().trim()
+  unless nextText
+    $error.text(if state.kind == 'section' then 'Enter a category name.' else 'Enter a task.')
+    $text[0].focus()
+    return
+  if state.kind == 'section' and !@parseSectionHeader("# #{nextText}")
+    $error.text('The category name needs more than # or =.')
+    return
+
+  lines = @getCachedLines()
+  switch state.kind
+    when 'edit'
+      $due = $form.find('#task-editor-due')
+      due = $due.val().trim()
+      if due and due != state.due and @formatDueDate(due).status == 'unknown'
+        $error.text('Enter a valid date in YYYY-MM-DD format.')
+        $due[0].focus()
+        return
+      priority = $form.find('#task-editor-priority').val() ? ''
+      sectionLine = Number($form.find('#task-editor-section').val())
+      nextLines = @_editTask(lines, state.id, {text: nextText, priority, due, sectionLine})
+    when 'task'
+      nextLines = @_addTask(lines, state.sectionLine, nextText)
+    when 'subtask'
+      nextLines = @_addSubTask(lines, state.id, nextText)
+    when 'section'
+      nextLines = @_addSection(lines, nextText)
+
+  content = (nextLines ? lines).join('\n')
+  if state.kind == 'section' and content == state.snapshot
+    $error.text('A category with that name already exists.')
+    return
+  @_closeTaskEditor(domEl)
+  @saveAndRefresh(content, domEl) if content != state.snapshot
+
+_refreshData: (domEl) ->
+  @_readData (err, output) =>
+    if err
+      @_showError(@_cacheDom(domEl).aiStatus, 'Could not refresh tasks. Check access to todo.yaml.')
+    else
+      @update(output, domEl)
+
+_bindEvents: (domEl) ->
+  # --- Input bar: auto-resize ---
   $(domEl).on 'input', '#ai-input', (e) =>
     @_autoResize(domEl)
 
+  # --- Input bar: keyboard shortcuts ---
   $(domEl).on 'keydown', '#ai-input', (e) =>
+    return if e.originalEvent?.isComposing or e.keyCode == 229
     inputEl = $(e.currentTarget)
     key = e.key
     code = e.keyCode
 
     if key == 'Enter' or code == 13
-      if e.shiftKey
-        return
+      if e.shiftKey then return
       e.preventDefault()
       val = inputEl.val().trim()
       return if val.length == 0
@@ -1709,7 +2084,13 @@ afterRender: (domEl) ->
       @_draftBeforeHistory = ""
       return
 
-    if (key == 'ArrowUp' or code == 38) and @_commandHistory.length > 0
+    return if e.shiftKey or e.altKey or e.metaKey or e.ctrlKey
+    input = inputEl[0]
+    value = input.value
+    caret = input.selectionStart
+    return if caret != input.selectionEnd
+
+    if key == 'ArrowUp' and @_commandHistory.length > 0 and !value.slice(0, caret).includes('\n')
       e.preventDefault()
       if @_historyIndex == -1
         @_draftBeforeHistory = inputEl.val()
@@ -1723,10 +2104,8 @@ afterRender: (domEl) ->
       ), 0)
       return
 
-    if (key == 'ArrowDown' or code == 40)
+    if key == 'ArrowDown' and @_historyIndex != -1 and !value.slice(caret).includes('\n')
       e.preventDefault()
-      if @_historyIndex == -1
-        return
       if @_historyIndex < @_commandHistory.length - 1
         @_historyIndex++
         inputEl.val(@_commandHistory[@_historyIndex] ? "")
@@ -1736,16 +2115,14 @@ afterRender: (domEl) ->
       setTimeout((=> @_autoResize(domEl)), 0)
       return
 
-    if key == 'Tab' or code == 9
-      e.preventDefault()
-      inputEl.val(inputEl.val() + ' ') if inputEl.val().length > 0 and !inputEl.val().endsWith(' ')
-
+  # --- Send button ---
   $(domEl).on 'click', '#ai-send-btn', (e) =>
     e.stopPropagation()
     val = $(domEl).find('#ai-input').val().trim()
     return if val.length == 0
     @callAI(val, domEl)
 
+  # --- Settings panel ---
   $(domEl).on 'click', '.settings-btn-icon', (e) =>
     e.stopPropagation()
     @_openSettings(domEl)
@@ -1779,8 +2156,7 @@ afterRender: (domEl) ->
       setTimeout (=> $reset.data('confirming', false).text('Reset') if $reset.data('confirming')), 3000
 
   $(domEl).on 'click', '#settings-overlay', (e) =>
-    if e.target == e.currentTarget
-      @_closeSettings(domEl)
+    if e.target == e.currentTarget then @_closeSettings(domEl)
 
   $(domEl).on 'click', '#setting-api-key-eye', (e) =>
     e.stopPropagation()
@@ -1793,6 +2169,7 @@ afterRender: (domEl) ->
       $(e.currentTarget).text('👁')
 
   $(domEl).on 'keydown', '.settings-input', (e) =>
+    return if e.originalEvent?.isComposing or e.keyCode == 229
     if e.key == 'Enter' or e.keyCode == 13
       e.preventDefault()
       @_saveSettingsFromUI(domEl)
@@ -1800,167 +2177,90 @@ afterRender: (domEl) ->
       e.preventDefault()
       @_closeSettings(domEl)
 
+  # --- Task operations ---
   $(domEl).on 'click', '.checkbox', (e) =>
     e.stopPropagation()
-    id = $(e.currentTarget).closest('.task-item').data('id')
+    $task = $(e.currentTarget).closest('.task-item')
+    id = $task.data('id')
+    moveFocus = document.activeElement == e.currentTarget and e.originalEvent?.detail == 0
+    if moveFocus
+      peer = $task.next('.task-item').data('id') ? $task.prev('.task-item').data('id')
     lines = @getCachedLines()
     lines = @toggleLine(lines, id)
     @saveAndRefresh lines.join('\n'), domEl
+    if moveFocus
+      next = domEl.querySelector(".task-item[data-id='#{peer ? id}'] .checkbox")
+      next?.focus({preventScroll: peer?})
 
   $(domEl).on 'click', '.delete-btn', (e) =>
     e.stopPropagation()
     id = $(e.currentTarget).closest('.task-item').data('id')
-    lines = @getCachedLines()
-    lines = @deleteLine(lines, id)
-    @saveAndRefresh lines.join('\n'), domEl
+    @_saveWithUndo(@_deleteTask(@getCachedLines(), id), 'Task removed', domEl)
+
+  $(domEl).on 'submit', '#task-editor', (e) =>
+    e.preventDefault()
+    @_submitTaskEditor(domEl)
+
+  $(domEl).on 'click', '.task-editor-cancel', =>
+    @_closeTaskEditor(domEl)
+
+  $(domEl).on 'click', '#task-editor-overlay', (e) =>
+    @_closeTaskEditor(domEl) if e.target == e.currentTarget
+
+  $(domEl).on 'keydown', '#task-editor', (e) =>
+    return if e.originalEvent?.isComposing or e.keyCode == 229
+    if e.key == 'Escape' or e.keyCode == 27
+      e.preventDefault()
+      @_closeTaskEditor(domEl)
 
   $(domEl).on 'click', '.add-btn', (e) =>
     e.stopPropagation()
-    section = $(e.currentTarget).data('section')
-    showInputDialog "New Task", "Add task to #{section}:", "", (err, output) =>
-      return if err or !output
-      taskText = output.trim()
-      return if taskText.length == 0
-      lines = @getCachedLines()
-      targetHeader = "# #{section}"
-      insertIndex = lines.length
-      sectionFound = false
-      for line, i in lines
-        if line.trim() == targetHeader
-          sectionFound = true
-          for j in [i + 1...lines.length]
-            if lines[j].trim().startsWith('#') and lines[j].trim() != @DELIMITER
-              insertIndex = j
-              break
-          break
-      newLine = "- #{taskText}\n"
-      if sectionFound
-        lines.splice(insertIndex, 0, newLine)
-      else
-        if lines.length > 0 and lines[lines.length - 1].trim() != ""
-          lines.push("")
-        lines.push("")
-        lines.push(targetHeader)
-        lines.push(newLine)
-      @saveAndRefresh lines.join('\n'), domEl
+    @_openTaskEditor domEl,
+      kind: 'task'
+      sectionLine: Number($(e.currentTarget).attr('data-section-line'))
+      source: e.currentTarget
 
   $(domEl).on 'click', '.add-sub-btn', (e) =>
     e.stopPropagation()
     taskEl = $(e.currentTarget).closest('.task-item')
-    id = taskEl.data('id')
-    parentText = taskEl.find('.task-text').text()
-    showInputDialog "New Sub-task", "Add note under #{parentText}:", "", (err, output) =>
-      return if err or !output
-      taskText = output.trim()
-      return if taskText.length == 0
-      lines = @getCachedLines()
-      return if id < 0 or id >= lines.length
-      parentLine = lines[id]
-      parentIndent = parentLine.length - parentLine.trimLeft().length
-      childIndent = parentIndent + 2
-      insertIndex = id + 1
-      while insertIndex < lines.length
-        candidate = lines[insertIndex]
-        candidateStripped = candidate.trim()
-        break if candidateStripped.startsWith('#') or candidateStripped == @DELIMITER
-        candidateIndent = candidate.length - candidate.trimLeft().length
-        break if candidateIndent <= parentIndent
-        insertIndex++
-      newLine = " ".repeat(childIndent) + "- #{taskText}\n"
-      lines.splice(insertIndex, 0, newLine)
-      @saveAndRefresh lines.join('\n'), domEl
+    @_openTaskEditor domEl,
+      kind: 'subtask'
+      id: taskEl.data('id')
+      source: e.currentTarget
 
   $(domEl).on 'click', '.edit-task-btn', (e) =>
     e.stopPropagation()
     taskEl = $(e.currentTarget).closest('.task-item')
-    id = taskEl.data('id')
-    currentText = taskEl.find('.edit-task-btn').text().trim()
-    currentPriority = String(taskEl.data('priority') ? "").trim()
-    currentDue = String(taskEl.data('due') ? "").trim()
-    currentSection = String(taskEl.data('section') ? "").trim()
-    showInputDialog "Edit Task", "Task content:", currentText, (err1, out1) =>
-      return if err1 or !out1
-      nextText = out1.trim()
-      return if nextText.length == 0
-      showInputDialog "Edit Task", "Priority (high/medium/low):", currentPriority, (err2, out2) =>
-        return if err2 or !out2
-        nextPriority = out2.trim().toLowerCase()
-        nextPriority = "" unless nextPriority in ['high', 'medium', 'low']
-        showInputDialog "Edit Task", "Due date (YYYY-MM-DD):", currentDue, (err3, out3) =>
-          return if err3 or !out3
-          nextDue = out3.trim()
-          showInputDialog "Edit Task", "Category:", currentSection, (err4, out4) =>
-            return if err4 or !out4
-            nextSection = out4.trim()
-            nextSection = currentSection if nextSection.length == 0
-            lines = @getCachedLines()
-            return if id < 0 or id >= lines.length
-            line = lines[id]
-            stripped = line.trim()
-            return if stripped.startsWith('#') or stripped == @DELIMITER
-            indent = line.length - line.trimLeft().length
-            completed = /^\s*-\s*\[x\]/i.test(line)
-            prefix = " ".repeat(indent)
-            newBody = if completed then "- [x] #{nextText}" else "- #{nextText}"
-
-            # Find existing meta lines (priority:/due:) directly after this task
-            removeCount = 1
-            j = id + 1
-            while j < lines.length
-              lj = lines[j]
-              strippedJ = lj.trim()
-              break if not strippedJ
-              break unless /^(priority|due)\s*:/i.test(strippedJ)
-              break if lj.length - lj.trimLeft().length < indent + 2
-              removeCount++
-              j++
-
-            newLines = ["#{prefix}#{newBody}\n"]
-            if nextPriority
-              newLines.push("#{prefix}  priority: #{nextPriority}\n")
-            if nextDue
-              newLines.push("#{prefix}  due: #{nextDue}\n")
-
-            lines.splice(id, removeCount, newLines...)
-            @saveAndRefresh lines.join('\n'), domEl
+    @_openTaskEditor domEl,
+      kind: 'edit'
+      id: taskEl.data('id')
+      text: taskEl.find('.edit-task-btn').text().trim()
+      priority: taskEl.attr('data-priority')
+      due: taskEl.attr('data-due')
+      section: taskEl.attr('data-section')
+      sectionLine: Number(taskEl.attr('data-section-line'))
+      source: e.currentTarget
 
   $(domEl).on 'click', '.clear-btn', (e) =>
     e.stopPropagation()
-    lines = @getCachedLines()
-    filtered = lines.filter (line) =>
-      stripped = line.trim()
-      !(stripped and !stripped.startsWith('#') and stripped.startsWith('-'))
-    @saveAndRefresh filtered.join('\n'), domEl
+    @_saveWithUndo(@_clearDone(@getCachedLines()), 'Completed tasks cleared', domEl)
 
   $(domEl).on 'click', '.delete-section-btn', (e) =>
     e.stopPropagation()
-    section = $(e.currentTarget).data('section')
-    return unless section
-    lines = @getCachedLines()
-    bounds = @findSectionBounds(lines, section)
-    return unless bounds
-    [startIdx, endIdx] = bounds
-    lines = lines.slice(0, startIdx).concat(lines.slice(endIdx))
-    @saveAndRefresh lines.join('\n'), domEl
+    sectionLine = Number($(e.currentTarget).attr('data-section-line'))
+    @_saveWithUndo(@_deleteSection(@getCachedLines(), sectionLine), 'Category removed', domEl)
+
+  $(domEl).on 'click', '.undo-btn', (e) =>
+    e.stopPropagation()
+    @saveAndRefresh(@_undo.previous, domEl) if @_undo and @_undo.next == @_cachedContent
 
   $(domEl).on 'click', '.refresh-btn', (e) =>
     e.stopPropagation()
-    refreshData()
+    @_refreshData(domEl)
 
   $(domEl).on 'click', '.add-section-btn', (e) =>
     e.stopPropagation()
-    showInputDialog "New Category", "Category name:", "", (err, output) =>
-      return if err or !output
-      sectionName = output.trim()
-      return if sectionName.length == 0
-      lines = @getCachedLines()
-      targetHeader = "# #{sectionName}"
-      for line in lines
-        return if line.trim() == targetHeader
-      if lines.length > 0 and lines[lines.length - 1].trim() != ""
-        lines.push("")
-      lines.push(targetHeader)
-      @saveAndRefresh lines.join('\n'), domEl
+    @_openTaskEditor domEl, {kind: 'section', source: e.currentTarget}
 
   $(domEl).on 'click', '.open-file-btn', (e) =>
     e.stopPropagation()
